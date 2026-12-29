@@ -1,5 +1,9 @@
 import subprocess
 
+from .board import SIZE
+
+GTP_LETTERS = "ABCDEFGHJKLMNOPQRST"
+
 
 class GnuGo:
 
@@ -9,6 +13,7 @@ class GnuGo:
             ["gnugo", "--mode", "gtp"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             bufsize=1,
         )
@@ -56,6 +61,9 @@ class GnuGo:
 
             move = result[0]
 
+            if move.startswith("?"):
+                return None
+
             # GTP 응답 처리
             if move.startswith("="):
                 move = move[1:].strip()
@@ -66,9 +74,7 @@ class GnuGo:
 
     def coordinate(self, x, y):
 
-        letters = "ABCDEFGHJKLMNOPQRST"
-
-        return letters[x] + str(19 - y)
+        return GTP_LETTERS[x] + str(SIZE - y)
 
     def set_level(self, level):
 
@@ -80,7 +86,7 @@ class GnuGo:
 
         positions = []
 
-        if result:
+        if result and not result[0].startswith("?"):
 
             response_text = " ".join(result)
 
@@ -98,7 +104,7 @@ class GnuGo:
 
         result = self.send("final_score")
 
-        if result:
+        if result and not result[0].startswith("?"):
 
             score = result[0]
 
@@ -112,7 +118,7 @@ class GnuGo:
     def get_territory(self, color):
         result = self.send(f"final_status_list {color}_territory")
         coords = []
-        if result:
+        if result and not result[0].startswith("?"):
             response_text = " ".join(result)
             if response_text.startswith("="):
                 response_text = response_text[1:].strip()
@@ -124,7 +130,30 @@ class GnuGo:
 
     def close(self):
 
-        self.process.terminate()
+        if self.process.poll() is not None:
+            return
+
+        try:
+            self.send("quit")
+        except (OSError, RuntimeError, ValueError):
+            pass
+
+        try:
+            if self.process.stdin is not None:
+                self.process.stdin.close()
+            if self.process.stdout is not None:
+                self.process.stdout.close()
+        except OSError:
+            pass
+
+        try:
+            self.process.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
 
     def parse_coordinate(self, coord):
 
@@ -133,13 +162,25 @@ class GnuGo:
 
         coord = coord.strip()
 
-        if coord.upper() in ("PASS", "RESIGN"):
+        if coord.startswith("?") or coord.upper() in ("PASS", "RESIGN"):
             return None
 
-        letters = "ABCDEFGHJKLMNOPQRST"
+        if len(coord) < 2:
+            return None
 
-        x = letters.index(coord[0].upper())
+        letter = coord[0].upper()
+        if letter not in GTP_LETTERS:
+            return None
 
-        y = 19 - int(coord[1:])
+        try:
+            row = int(coord[1:])
+        except ValueError:
+            return None
+
+        x = GTP_LETTERS.index(letter)
+        y = SIZE - row
+
+        if not (0 <= x < SIZE and 0 <= y < SIZE):
+            return None
 
         return x, y

@@ -185,6 +185,20 @@ class TestBoard(unittest.TestCase):
         self.assertEqual(board.white_captured, 3)
         self.assertEqual(board.ko_point, (1, 1))
 
+    def test_restore_state_normalizes_json_ko_point(self):
+        board = Board()
+        state = board.save_state()
+        state["ko_point"] = [3, 3]  # JSON deserializes tuples as lists
+
+        board.restore_state(state)
+
+        self.assertEqual(board.ko_point, (3, 3))
+        self.assertFalse(board.place(3, 3, Board.BLACK))
+
+        # Restored grid should not share row lists with the snapshot
+        board.place(0, 0, Board.BLACK)
+        self.assertEqual(state["grid"][0][0], Board.EMPTY)
+
 
 if __name__ == "__main__":
     unittest.main()

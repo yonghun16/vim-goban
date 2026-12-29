@@ -1,3 +1,6 @@
+from collections import deque
+import copy
+
 SIZE = 19
 
 
@@ -27,11 +30,11 @@ class Board:
             return set()
 
         group = set()
-        queue = [(start_x, start_y)]
+        queue = deque([(start_x, start_y)])
         group.add((start_x, start_y))
 
         while queue:
-            cx, cy = queue.pop(0)
+            cx, cy = queue.popleft()
             for nx, ny in self._get_neighbors(cx, cy):
                 if (nx, ny) not in group and self.grid[ny][nx] == color:
                     group.add((nx, ny))
@@ -113,8 +116,6 @@ class Board:
         return self.grid[y][x]
 
     def save_state(self):
-        import copy
-
         return {
             "grid": copy.deepcopy(self.grid),
             "black_captured": self.black_captured,
@@ -123,7 +124,8 @@ class Board:
         }
 
     def restore_state(self, state):
-        self.grid = state["grid"]
+        self.grid = [row[:] for row in state["grid"]]
         self.black_captured = state["black_captured"]
         self.white_captured = state["white_captured"]
-        self.ko_point = state["ko_point"]
+        ko_point = state.get("ko_point")
+        self.ko_point = tuple(ko_point) if ko_point is not None else None

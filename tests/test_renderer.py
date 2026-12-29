@@ -96,3 +96,27 @@ class TestRendererColors(unittest.TestCase):
         self.assertTrue(has_cursor_call, "Should render cursor using addch")
         self.assertTrue(has_black_stone_call, "Should render black stone as filled circle with black color")
         self.assertTrue(has_filled_white_stone_call, "Should render white stone as filled circle with white color")
+
+    @patch('curses.has_colors')
+    @patch('curses.color_pair')
+    def test_safe_render_and_draw_help_ignores_color_mode(self, mock_color_pair, mock_has_colors):
+        mock_has_colors.return_value = True
+        mock_color_pair.side_effect = lambda x: x * 100
+
+        mock_stdscr = MagicMock()
+        mock_stdscr.getmaxyx.return_value = (30, 80)
+
+        safe_render_and_draw(
+            mock_stdscr,
+            self.board,
+            self.cursor,
+            white_captured=0,
+            black_captured=0,
+            turn=Board.BLACK,
+            message="Help test",
+            show_help=True,
+            color_mode=True,
+        )
+
+        self.assertTrue(mock_stdscr.addstr.called)
+        self.assertFalse(mock_stdscr.addch.called)

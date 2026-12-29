@@ -1,3 +1,6 @@
+from .board import SIZE
+
+
 def move(key, cursor):
 
     x, y = cursor
@@ -43,18 +46,18 @@ def move(key, cursor):
         y = 0
 
     elif key == "L":  # Shift+L: Bottom of the current column
-        y = 18
+        y = SIZE - 1
 
     elif key == "M":  # Shift+M: Middle of the current column
-        y = 9
+        y = SIZE // 2
 
     elif key == "I":  # Shift+I: Far left of the row (Vim: insert before first char)
         x = 0
 
     elif key == "A":  # Shift+A: Far right of the row (Vim: append after last char)
-        x = 18
+        x = SIZE - 1
 
-    x = max(0, min(18, x))
-    y = max(0, min(18, y))
+    x = max(0, min(SIZE - 1, x))
+    y = max(0, min(SIZE - 1, y))
 
     return x, y

@@ -7,6 +7,12 @@ import platformdirs
 from goban.board import Board, SIZE
 from goban.engine import GnuGo
 from goban.input import move  # Import the move function
+from goban.renderer import (
+    render,
+    render_box,
+    render_help_screen,
+    render_main_menu,
+)
 
 USER_DATA_DIR = platformdirs.user_data_dir("vim-goban")
 SAVE_FILE = os.path.join(USER_DATA_DIR, "savegame.json")
@@ -15,18 +21,30 @@ LEGACY_SAVE_FILE = "savegame.json"
 
 DEFAULT_SETTINGS = {"ai_level": 10}
 
-# Migrate legacy save file if it exists and new one does not
-if not os.path.exists(SAVE_FILE) and os.path.exists(LEGACY_SAVE_FILE):
-    try:
-        os.makedirs(USER_DATA_DIR, exist_ok=True)
-        shutil.move(LEGACY_SAVE_FILE, SAVE_FILE)
-    except Exception:
-        pass
+
+def migrate_legacy_save():
+    """Migrate a legacy save file from the working directory if needed."""
+    if not os.path.exists(SAVE_FILE) and os.path.exists(LEGACY_SAVE_FILE):
+        try:
+            os.makedirs(USER_DATA_DIR, exist_ok=True)
+            shutil.move(LEGACY_SAVE_FILE, SAVE_FILE)
+        except OSError:
+            pass
+
+
+def _count_trailing_passes(moves):
+    count = 0
+    for _, coord in reversed(moves):
+        if "PASS" in coord.upper():
+            count += 1
+        else:
+            break
+    return count
 
 
 def save_game(
     board, moves, turn, game_over, consecutive_passes, cursor, history,
-    player_color, handicap,
+    player_color, handicap, history_move_counts=None,
 ):
     data = {
         "board_state": board.save_state(),
@@ -36,6 +54,9 @@ def save_game(
         "consecutive_passes": consecutive_passes,
         "cursor": list(cursor),
         "history": history,
+        "history_move_counts": (
+            list(history_move_counts) if history_move_counts is not None else []
+        ),
         "player_color": player_color,
         "handicap": handicap,
     }
@@ -72,7 +93,7 @@ def save_settings(settings):
 
 def prompt_save(
     stdscr, board, moves, turn, game_over, consecutive_passes, cursor, history,
-    player_color, handicap,
+    player_color, handicap, history_move_counts=None,
 ):
     # Give the terminal state a tiny moment to settle and flush any interrupted inputs
     curses.napms(100)
@@ -96,6 +117,7 @@ def prompt_save(
                 save_game(
                     board, moves, turn, game_over, consecutive_passes, cursor,
                     history, player_color, handicap,
+                    history_move_counts=history_move_counts,
                 )
                 break
             elif key in ("n", "N", "\x1b", "\x03"):
@@ -153,8 +175,6 @@ def draw_centered_box(stdscr, lines):
 
 
 def show_message(stdscr, lines):
-    from goban.renderer import render_box  # Avoid circular import
-
     draw_centered_box(stdscr, render_box(lines))
 
     curses.flushinp()
@@ -165,8 +185,6 @@ def show_message(stdscr, lines):
 
 
 def run_select_menu(stdscr, title, items, selected=0, subtitle=None, allow_back=True):
-    from goban.renderer import render_box  # Avoid circular import
-
     selected = max(0, min(len(items) - 1, selected))
 
     while True:
@@ -228,8 +246,6 @@ def show_new_game_setup(stdscr):
 
 
 def show_help_menu(stdscr):
-    from goban.renderer import render_help_screen  # Avoid circular import
-
     draw_centered_box(stdscr, render_help_screen())
 
     curses.flushinp()
@@ -240,8 +256,6 @@ def show_help_menu(stdscr):
 
 
 def show_main_menu(stdscr, selected=0):
-    from goban.renderer import render_main_menu  # Avoid circular import
-
     items = ["New Game", "Load Game", "Difficulty", "Help", "Quit Game"]
     selected = max(0, min(len(items) - 1, selected))
 
@@ -324,8 +338,6 @@ def safe_render_and_draw(
         stdscr.refresh()
         return
 
-    from goban.renderer import render  # Import render function here to avoid circular import
-
     lines = render(
         board,
         cursor,
@@ -362,7 +374,7 @@ def safe_render_and_draw(
         safe_len = max(0, safe_len)
         safe_line = line[:safe_len]
         try:
-            if color_mode and has_colors and line.startswith(("┌", "│", "└")):
+            if color_mode and has_colors and not show_help and line.startswith(("┌", "│", "└")):
                 # Draw character by character with board colors
                 for col_idx, char in enumerate(safe_line):
                     # Determine color pair based on original character
@@ -413,6 +425,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
     consecutive_passes = 0
     show_help = False
     history = []
+    history_move_counts = []
     moves = []
     recent_black = None
     recent_white = None
@@ -433,6 +446,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
         consecutive_passes = saved_data["consecutive_passes"]
         cursor = tuple(saved_data["cursor"])
         history = saved_data["history"]
+        history_move_counts = saved_data.get("history_move_counts", [])
         player_color = saved_data.get("player_color", "black")
         handicap = saved_data.get("handicap", 0)
 
@@ -462,7 +476,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
             stones = engine.set_handicap(handicap)
             for hx, hy in stones:
                 board.place(hx, hy, Board.BLACK)
-            turn = Board.WHITE
+            turn = Board.WHITE if stones else Board.BLACK
         else:
             turn = Board.BLACK
 
@@ -523,7 +537,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
 
     def restart_game():
         nonlocal board, cursor, turn, game_over, consecutive_passes, message
-        nonlocal show_help, history, moves, recent_black, recent_white
+        nonlocal show_help, history, history_move_counts, moves, recent_black, recent_white
         nonlocal show_recent, black_territory, white_territory
 
         engine.send("clear_board")
@@ -533,6 +547,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
         consecutive_passes = 0
         show_help = False
         history = []
+        history_move_counts = []
         moves = []
         recent_black = None
         recent_white = None
@@ -544,7 +559,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
             stones = engine.set_handicap(handicap)
             for hx, hy in stones:
                 board.place(hx, hy, Board.BLACK)
-            turn = Board.WHITE
+            turn = Board.WHITE if stones else Board.BLACK
         else:
             turn = Board.BLACK
 
@@ -614,6 +629,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
                     history,
                     player_color,
                     handicap,
+                    history_move_counts=history_move_counts,
                 )
                 return True  # Quitting mid-game exits the app, not just the game
 
@@ -656,13 +672,16 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
                     last_state = history.pop()
                     board.restore_state(last_state)
 
-                    # Revert engine moves
-                    engine.send("undo")
-                    engine.send("undo")
+                    target_moves_len = (
+                        history_move_counts.pop()
+                        if history_move_counts
+                        else max(0, len(moves) - 2)
+                    )
+                    to_undo = max(0, len(moves) - target_moves_len)
 
-                    # Revert our move history
-                    if len(moves) >= 2:
-                        moves.pop()
+                    # Revert engine moves and our move history in lockstep
+                    for _ in range(to_undo):
+                        engine.send("undo")
                         moves.pop()
 
                     # Recompute recent positions
@@ -682,8 +701,9 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
                     white_territory = None
 
                     # Reset game status
-                    consecutive_passes = 0
+                    consecutive_passes = _count_trailing_passes(moves)
                     game_over = False
+                    turn = player_stone
                     message = "Undid last move."
                 else:
                     message = "No moves to undo!"
@@ -694,18 +714,18 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
             elif key == "p":
                 # Player passes
                 state_before = board.save_state()
+                history.append(state_before)
+                history_move_counts.append(len(moves))
                 engine.send(f"play {player_color} PASS")
                 moves.append((player_color, "PASS"))
                 consecutive_passes += 1
                 message = f"{player_color.capitalize()} passed!"
 
                 if consecutive_passes >= 2:
-                    history.append(state_before)
                     game_over = True
                     score = engine.get_final_score()
                     message = f"Game Over! Final Score: {score} (Press 'q' to quit)"
                 else:
-                    history.append(state_before)
                     turn = ai_stone
                     do_ai_move(
                         thinking_message=f"{player_color.capitalize()} passed! AI is thinking..."
@@ -736,11 +756,16 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
                 state_before = board.save_state()
 
                 if board.place(x, y, player_stone):
-                    history.append(state_before)
-                    consecutive_passes = 0
-
                     coord = engine.coordinate(x, y)
-                    engine.play(player_color, x, y)
+                    engine_resp = engine.play(player_color, x, y)
+                    if engine_resp and engine_resp[0].startswith("?"):
+                        board.restore_state(state_before)
+                        message = f"Engine rejected move: {engine_resp[0][1:].strip()}"
+                        continue
+
+                    history.append(state_before)
+                    history_move_counts.append(len(moves))
+                    consecutive_passes = 0
                     moves.append((player_color, coord))
 
                     # Update recent positions
@@ -768,6 +793,7 @@ def play_game(stdscr, settings, new_game_setup=None, load=False):
             history,
             player_color,
             handicap,
+            history_move_counts=history_move_counts,
         )
     finally:
         engine.close()
@@ -831,6 +857,7 @@ def run(stdscr):
 
     stdscr.bkgd(" ", curses.color_pair(0))
 
+    migrate_legacy_save()
     settings = load_settings()
 
     menu_selection = 0

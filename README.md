@@ -16,7 +16,9 @@ Built with Python and powered by GNU Go AI.
 - 🏁 Terminal UI based Go board
 - 🎮 Vim-style keyboard navigation (`h`, `j`, `k`, `l`) or arrow keys
 - ⏩ Jump and position movement inspired by Vim motions
-- 🤖 GNU Go AI integration for opponent gameplay
+- 🤖 GNU Go AI integration with configurable difficulty levels (1–10)
+- 🎯 Main menu with Black/White stone selection and handicap games (2–9 stones)
+- 💾 Save and resume games across sessions (via `platformdirs`)
 - ⚫⚪ Go rule based stone placement and capture system
 - 🔄 Undo and recent move tracking support
 - ⏸️ Pass system with automatic scoring after consecutive passes

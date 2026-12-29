@@ -26,8 +26,8 @@ class TestInput(unittest.TestCase):
         self.assertEqual(move("H", cursor), (5, 0))  # Top of current column
         self.assertEqual(move("L", cursor), (5, 18))  # Bottom of current column
         self.assertEqual(move("M", cursor), (5, 9))  # Middle of current column
-        self.assertEqual(move("A", cursor), (0, 2))  # Far left of the row
-        self.assertEqual(move("I", cursor), (18, 2))  # Far right of the row
+        self.assertEqual(move("I", cursor), (0, 2))  # Far left of the row
+        self.assertEqual(move("A", cursor), (18, 2))  # Far right of the row
 
     def test_jump_movement_ctrl(self):
         cursor = (9, 9)
